@@ -176,7 +176,9 @@
     </div></div>
 
     <div class="step" data-step="combined"><div class="card">
-      <h2>Flooding on top of income</h2>
+      <h2>Which flooded stations sit in lower-income areas?</h2>
+      <p>Blue areas flood in the moderate storm. Each station is now colored by the income of the people living
+        within half a mile: darker red means lower income. Large dots with a black ring have an entrance in the flood zone.</p>
       <p id="combined-text">–</p>
       <p class="note">Manhattan's business district pulls in riders who live elsewhere, so we also repeat the comparison
         without those stations.</p>
@@ -237,10 +239,10 @@
         </div>
       </div>
       <div class="ctl">
-        <div class="ctl-title">Layers</div>
-        <label><input type="checkbox" id="x-show-income" checked> Income by census tract</label>
-        <label><input type="checkbox" id="x-show-flood" checked> Flood zones</label>
-        <label><input type="checkbox" id="x-show-names"> Names of flooded stations</label>
+        <div class="ctl-title">Map background</div>
+        <label><input type="radio" name="x-bg" value="income" checked> Income by census tract</label>
+        <label><input type="radio" name="x-bg" value="flood"> Flood zones, stations colored by income</label>
+        <label style="margin-top:.45rem"><input type="checkbox" id="x-show-names"> Names of flooded stations</label>
       </div>
       <div class="stats" id="x-stats">–</div>
       <div class="ctl-title">Share of stations flooded, by nearby income</div>
@@ -290,9 +292,9 @@
     flood_moderate_2050:    { view: "city", scen: "flood_moderate_2050",    flood: "flood_moderate_2050",    income: false },
     flood_extreme_2080:     { view: "city", scen: "flood_extreme_2080",     flood: "flood_extreme_2080",     income: false },
     income:                 { view: "city", scen: MAIN, flood: null, income: true },
-    combined:               { view: "city", scen: MAIN, flood: MAIN, income: true },
-    results:                { view: "city", scen: MAIN, flood: MAIN, income: true },
-    zoom:                   { view: "zoom", scen: MAIN, flood: MAIN, income: true, labels: true },
+    combined:               { view: "city", scen: MAIN, flood: MAIN, income: false, stationColor: "income" },
+    results:                { view: "city", scen: MAIN, flood: null, income: true },
+    zoom:                   { view: "zoom", scen: MAIN, flood: MAIN, income: false, stationColor: "income", labels: true },
     limits:                 { view: "city", scen: null,  flood: null, income: false },
   };
 
@@ -328,7 +330,7 @@
   let stations = null, tracts = null, results = null, meta = {};
   let tractLayer = null, stationLayer = null, cityBounds = null, zoomBounds = null, zoomBoro = null;
   const floodLayers = {};
-  let currentStep = null, currentScen = null, labelLayer = null, lastView = null;
+  let currentStep = null, currentScen = null, labelLayer = null, lastView = null, colorMode = "plain";
   let incomeMin = 0, incomeMax = 1;
 
   function incomeColor(v) {
@@ -337,8 +339,16 @@
     return RAMP[Math.min(RAMP.length - 1, Math.floor(t * RAMP.length))];
   }
 
+  function incomeStationStyle(p, isExposed) {
+    const c = incomeColor(p.buf_income) || "#bbbbbb";
+    return isExposed
+      ? { radius: 7, color: "#000000", weight: 2, fillColor: c, fillOpacity: 1, opacity: 1 }
+      : { radius: 3.5, color: "#666666", weight: 0.5, fillColor: c, fillOpacity: 0.9, opacity: 1 };
+  }
+
   function stationStyle(f) {
     const exposed = currentScen && f.properties[currentScen] === 1;
+    if (colorMode === "income") return incomeStationStyle(f.properties, exposed);
     return exposed
       ? { radius: 5.5, color: "#ffffff", weight: 1.5, fillColor: "#111111", fillOpacity: 1 }
       : { radius: currentScen ? 2.5 : 3.2, color: "#777777", weight: 0.6, fillColor: "#ffffff",
@@ -370,6 +380,19 @@
     return floodLayers[id];
   }
 
+  function stationLegend(byIncome) {
+    if (byIncome) {
+      return `<div class="title" style="margin-top:.4rem">Stations, colored by nearby income</div>
+        <div class="ramp" style="background:linear-gradient(to right, ${RAMP.join(",")})"></div>
+        <div class="ramp-labels"><span>${fmtUsd(incomeMin)}</span><span>${fmtUsd(incomeMax)}</span></div>
+        <div class="row"><span class="dot" style="width:13px;height:13px;background:#d7301f;border:2px solid #000"></span>Entrance in flood zone</div>
+        <div class="row"><span class="dot" style="width:7px;height:7px;background:#d7301f;border:1px solid #666"></span>Other stations</div>`;
+    }
+    return `<div class="title" style="margin-top:.4rem">Stations</div>
+        <div class="row"><span class="dot" style="background:#111;border:1.5px solid #fff;box-shadow:0 0 0 1px #999"></span>Entrance in flood zone</div>
+        <div class="row"><span class="dot" style="background:#fff;border:1px solid #777"></span>Other stations</div>`;
+  }
+
   function updateLegend(cfg) {
     const parts = [];
     if (cfg.income) {
@@ -383,9 +406,7 @@
         <div class="row"><span class="sw" style="background:${FLOOD_COLOR[2]}"></span>1 ft and deeper</div>`);
     }
     if (cfg.scen) {
-      parts.push(`<div class="title" style="margin-top:.4rem">Stations</div>
-        <div class="row"><span class="dot" style="background:#111;border:1.5px solid #fff;box-shadow:0 0 0 1px #999"></span>Entrance in flood zone</div>
-        <div class="row"><span class="dot" style="background:#fff;border:1px solid #777"></span>Other stations</div>`);
+      parts.push(stationLegend(cfg.stationColor === "income"));
     } else {
       parts.push(`<div class="row"><span class="dot" style="background:#fff;border:1px solid #777"></span>Subway station</div>`);
     }
@@ -415,6 +436,7 @@
     document.querySelectorAll(".step").forEach(s => s.classList.toggle("is-active", s.dataset.step === name));
 
     currentScen = cfg.scen;
+    colorMode = cfg.stationColor || "plain";
     stationLayer.setStyle(stationStyle);
 
     if (cfg.income) { if (!map.hasLayer(tractLayer)) tractLayer.addTo(map); }
@@ -548,7 +570,7 @@
     map2.fitBounds(cityBounds);
 
     const el = id => document.getElementById(id);
-    const state = { scen: 1, depth: 1, lo: 0, hi: 0 };
+    const state = { scen: 1, depth: 1, lo: 0, hi: 0, bg: "income" };
     const depthOf = p => {
       const id = SCENARIOS[state.scen].id;
       const d = p[id + "_depth"];
@@ -592,15 +614,34 @@
     function stStyle(f) {
       const p = f.properties;
       if (!inRange(p.buf_income)) return { radius: 2, color: "#999", weight: 0.5, fillColor: "#ddd", fillOpacity: 0.5, opacity: 0.5 };
+      if (state.bg === "flood") return incomeStationStyle(p, exposed(p));
       return exposed(p)
         ? { radius: 6, color: "#ffffff", weight: 1.5, fillColor: "#111111", fillOpacity: 1, opacity: 1 }
         : { radius: 3.5, color: "#666666", weight: 0.8, fillColor: "#ffffff", fillOpacity: 1, opacity: 1 };
     }
 
+    const legend2 = L.control({ position: "bottomleft" });
+    legend2.onAdd = () => L.DomUtil.create("div", "legend");
+    legend2.addTo(map2);
+    function updateLegend2() {
+      const parts = [];
+      if (state.bg === "income") {
+        parts.push(`<div class="title">Median household income</div>
+          <div class="ramp" style="background:linear-gradient(to right, ${RAMP.join(",")})"></div>
+          <div class="ramp-labels"><span>${fmtUsd(incomeMin)}</span><span>${fmtUsd(incomeMax)}</span></div>`);
+      } else {
+        parts.push(`<div class="title">Street flooding</div>
+          ${state.depth === 1 ? `<div class="row"><span class="sw" style="background:${FLOOD_COLOR[1]}"></span>4 in to 1 ft</div>` : ""}
+          <div class="row"><span class="sw" style="background:${FLOOD_COLOR[2]}"></span>1 ft and deeper</div>`);
+      }
+      parts.push(stationLegend(state.bg === "flood"));
+      legend2.getContainer().innerHTML = parts.join("");
+    }
+
     const floodCache = {};
     let floodOn = null, nameL = null, floodReq = 0;
     async function updateFlood() {
-      const want = el("x-show-flood").checked ? `${SCENARIOS[state.scen].id}|${state.depth}` : null;
+      const want = state.bg === "flood" ? `${SCENARIOS[state.scen].id}|${state.depth}` : null;
       if (floodOn && floodOn !== want) { map2.removeLayer(floodCache[floodOn]); floodOn = null; }
       if (!want || floodOn === want) return;
       const req = ++floodReq;
@@ -689,8 +730,9 @@
       el("x-inc-fill").style.left = (100 * (state.lo - kMin) / span) + "%";
       el("x-inc-fill").style.right = (100 * (kMax - state.hi) / span) + "%";
       if (what !== "flood") { tractL.setStyle(tractStyle); stL.setStyle(stStyle); }
-      if (el("x-show-income").checked) { if (!map2.hasLayer(tractL)) tractL.addTo(map2); }
+      if (state.bg === "income") { if (!map2.hasLayer(tractL)) tractL.addTo(map2); }
       else if (map2.hasLayer(tractL)) map2.removeLayer(tractL);
+      updateLegend2();
       updateFlood();
       updateNames();
       updateStats();
@@ -703,7 +745,9 @@
       state.lo = Math.min(+e.target.value, state.hi); e.target.value = state.lo; refresh(); });
     el("x-inc-hi").addEventListener("input", e => {
       state.hi = Math.max(+e.target.value, state.lo); e.target.value = state.hi; refresh(); });
-    ["x-show-income", "x-show-flood", "x-show-names"].forEach(id => el(id).addEventListener("change", () => refresh()));
+    document.querySelectorAll('input[name="x-bg"]').forEach(r =>
+      r.addEventListener("change", e => { state.bg = e.target.value; refresh(); }));
+    el("x-show-names").addEventListener("change", () => refresh());
     // Keep the map sized correctly when the section first scrolls into view
     let fitted = false;
     new IntersectionObserver(es => es.forEach(e => {
