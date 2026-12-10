@@ -71,6 +71,11 @@
   .ctl-title { font-weight: 600; margin-bottom: .35rem; }
   .ctl-title span { font-weight: 400; color: var(--muted); }
   .ctl label { display: block; margin: .15rem 0; cursor: pointer; }
+  .zoom-btns { display: flex; flex-wrap: wrap; gap: .3rem; }
+  .zoom-btns button { font: inherit; font-size: .8rem; padding: .25rem .6rem; border: 1px solid #ccc; border-radius: 3px;
+    background: #fff; color: var(--ink); cursor: pointer; }
+  .zoom-btns button:hover { border-color: var(--ink); }
+  .zoom-btns button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
   .ticks { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); margin-top: .1rem; }
   input[type=range].single { width: 100%; accent-color: #08306b; }
   .dual { position: relative; height: 30px; }
@@ -168,16 +173,6 @@
         tracts there are averaged, weighted by how many of their residents live inside that half mile.</p>
     </div></div>
 
-    <div class="step" data-step="limits"><div class="card">
-      <h2>What this map can and cannot say</h2>
-      <p>People living near a station are not the same as the people who ride it, especially in Manhattan.</p>
-      <p>The flood maps show modeled street ponding, not whether water actually enters a station. Some entrances may have
-        raised steps or flood barriers.</p>
-      <p>Income is averaged over a half-mile circle, which hides differences within it.</p>
-      <p class="note">Flood areas on this page are simplified for fast display. The analysis itself used the full-detail
-        flood maps.</p>
-    </div></div>
-
   </div>
 </section>
 
@@ -189,6 +184,10 @@
   </div>
   <div class="explore-wrap">
     <aside class="panel">
+      <div class="ctl">
+        <div class="ctl-title">Zoom to</div>
+        <div class="zoom-btns" id="x-zoom"></div>
+      </div>
       <div class="ctl">
         <div class="ctl-title">Storm <span id="x-scen-label"></span></div>
         <input type="range" class="single" id="x-scen" min="0" max="3" step="1" value="1">
@@ -259,7 +258,6 @@
     flood_moderate_2050:    { scen: "flood_moderate_2050",    flood: "flood_moderate_2050",    income: false },
     flood_extreme_2080:     { scen: "flood_extreme_2080",     flood: "flood_extreme_2080",     income: false },
     income:                 { scen: MAIN, flood: null, income: true, onlyFlooded: true },
-    limits:                 { scen: null, flood: null, income: false },
   };
 
   const fmtInt = n => n == null || isNaN(n) ? "–" : Math.round(n).toLocaleString("en-US");
@@ -412,6 +410,23 @@
     map2.fitBounds(cityBounds);
 
     const el = id => document.getElementById(id);
+
+    // Zoom buttons: whole city or one borough
+    const ZOOMS = [["all", "Whole city"], ["M", "Manhattan"], ["Bk", "Brooklyn"], ["Q", "Queens"],
+                   ["Bx", "The Bronx"], ["SI", "Staten Island"]];
+    const zoomBox = el("x-zoom");
+    ZOOMS.forEach(([k, name]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = name;
+      if (k === "all") b.classList.add("on");
+      b.addEventListener("click", () => {
+        const bounds = k === "all" ? cityBounds : L.latLngBounds(
+          F.filter(f => f.properties.Borough === k).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]])).pad(0.08);
+        map2.flyToBounds(bounds, { duration: 0.8 });
+        zoomBox.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+      });
+      zoomBox.appendChild(b);
+    });
     const state = { scen: 1, depth: 1, lo: 0, hi: 0, bg: "flood" };
     const depthOf = p => {
       const id = SCENARIOS[state.scen].id;
