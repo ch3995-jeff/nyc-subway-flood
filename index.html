@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flooded Platforms: NYC Subway Stations, Stormwater Flooding, and Who Lives Nearby</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    --ink: #1d1d1f;
+    --muted: #5f6368;
+    --rule: #e3e3e3;
+    --paper: #fbfaf8;
+    --flood1: #4292c6;
+    --flood2: #08306b;
+    --accent: #b2182b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--paper); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; line-height: 1.55; }
+  header.hero { padding: 12vh 8vw 6vh; max-width: 980px; }
+  header.hero .kicker { text-transform: uppercase; letter-spacing: .12em; font-size: .78rem; color: var(--muted); }
+  header.hero h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 600; font-size: clamp(2rem, 4.6vw, 3.4rem);
+    line-height: 1.1; margin: .4em 0 .3em; }
+  header.hero p.dek { font-size: 1.15rem; color: #333; max-width: 46em; }
+  header.hero p.byline { color: var(--muted); font-size: .9rem; margin-top: 2em; }
+
+  .scrolly { position: relative; display: flex; flex-direction: row-reverse; gap: 0; }
+  .map-wrap { position: sticky; top: 0; height: 100vh; flex: 1 1 62%; }
+  #map { position: absolute; inset: 0; background: #e8e8e8; }
+  .steps { flex: 0 0 38%; max-width: 520px; padding: 0 2.5vw 40vh 4vw; z-index: 2; }
+  .step { min-height: 85vh; display: flex; align-items: center; }
+  .step .card { background: rgba(255,255,255,.97); border: 1px solid var(--rule); border-radius: 6px;
+    padding: 1.4rem 1.5rem; box-shadow: 0 2px 14px rgba(0,0,0,.06); opacity: .35; transition: opacity .3s; width: 100%; }
+  .step.is-active .card { opacity: 1; }
+  .step h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 600; font-size: 1.45rem; line-height: 1.25; margin: 0 0 .5em; }
+  .step p { margin: .6em 0; }
+  .step .note { font-size: .85rem; color: var(--muted); }
+  .big { font-family: Georgia, serif; font-size: 2.6rem; font-weight: 600; line-height: 1; }
+  .big small { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: .95rem; font-weight: 400; color: var(--muted); }
+  .num { font-weight: 600; white-space: nowrap; }
+
+  table.res { width: 100%; border-collapse: collapse; font-size: .82rem; margin-top: .8em; }
+  table.res th, table.res td { padding: .35em .3em; border-bottom: 1px solid var(--rule); text-align: right; }
+  table.res th:first-child, table.res td:first-child { text-align: left; }
+  table.res th { font-weight: 600; color: var(--muted); }
+  #boxplot { width: 100%; height: auto; display: block; margin-top: .6em; }
+
+  .legend { background: rgba(255,255,255,.95); padding: .6rem .75rem; border-radius: 4px; font-size: .78rem;
+    line-height: 1.5; box-shadow: 0 1px 6px rgba(0,0,0,.15); max-width: 240px; }
+  .legend .title { font-weight: 600; margin-bottom: .25rem; }
+  .legend .row { display: flex; align-items: center; gap: .45rem; }
+  .legend .sw { width: 14px; height: 14px; flex: none; border-radius: 2px; }
+  .legend .dot { width: 10px; height: 10px; flex: none; border-radius: 50%; }
+  .legend .ramp { height: 10px; border-radius: 2px; margin: .2rem 0 .1rem; }
+  .legend .ramp-labels { display: flex; justify-content: space-between; color: var(--muted); }
+  .leaflet-floodPane-pane, .leaflet-labels-pane { pointer-events: none; }
+  .leaflet-stationPane-pane > svg { pointer-events: none; }
+  .station-label { background: rgba(255,255,255,.9); border: none; box-shadow: none; font-size: 11px; padding: 1px 4px; }
+  .station-label::before { display: none; }
+
+  footer { padding: 6vh 8vw 10vh; max-width: 980px; font-size: .9rem; color: #333; border-top: 1px solid var(--rule); }
+  footer h3 { font-family: Georgia, serif; font-weight: 600; }
+  footer li { margin: .3em 0; }
+  #loading { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1000; background: #fff;
+    padding: .3rem .8rem; border-radius: 4px; font-size: .8rem; box-shadow: 0 1px 6px rgba(0,0,0,.15); display: none; }
+
+  .jump { display: inline-block; margin-top: 1.2em; padding: .55em 1.1em; border-radius: 4px; background: var(--ink);
+    color: #fff; text-decoration: none; font-size: .95rem; }
+  .jump:hover { background: #000; }
+
+  #explore { padding: 6vh 3vw 4vh; scroll-margin-top: 0; }
+  .explore-head { max-width: 980px; padding: 0 1vw 1.2rem; }
+  .explore-head h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 600; font-size: clamp(1.6rem, 3vw, 2.2rem); margin: 0 0 .3em; }
+  .explore-head p { margin: 0; color: #333; }
+  .explore-wrap { display: flex; height: 88vh; min-height: 560px; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: #fff; }
+  .panel { flex: 0 0 320px; padding: 1rem 1.1rem 1.4rem; overflow-y: auto; border-right: 1px solid var(--rule); font-size: .88rem; }
+  #map2 { flex: 1; background: #e8e8e8; }
+  .ctl { margin-bottom: 1.15rem; }
+  .ctl-title { font-weight: 600; margin-bottom: .35rem; }
+  .ctl-title span { font-weight: 400; color: var(--muted); }
+  .ctl label { display: block; margin: .15rem 0; cursor: pointer; }
+  .ticks { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); margin-top: .1rem; }
+  input[type=range].single { width: 100%; accent-color: #08306b; }
+  .dual { position: relative; height: 30px; }
+  .dual .track, .dual .fill { position: absolute; top: 13px; height: 4px; border-radius: 2px; }
+  .dual .track { left: 0; right: 0; background: #ddd; }
+  .dual .fill { background: #b30000; }
+  .dual input[type=range] { position: absolute; left: 0; top: 6px; width: 100%; margin: 0; pointer-events: none;
+    -webkit-appearance: none; appearance: none; background: transparent; height: 18px; }
+  .dual input[type=range]::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; width: 18px; height: 18px;
+    border-radius: 50%; background: #b30000; border: 2px solid #fff; box-shadow: 0 0 0 1px #888; cursor: pointer; }
+  .dual input[type=range]::-moz-range-thumb { pointer-events: auto; width: 14px; height: 14px; border-radius: 50%;
+    background: #b30000; border: 2px solid #fff; box-shadow: 0 0 0 1px #888; cursor: pointer; }
+  .stats { background: #f6f5f2; border-radius: 4px; padding: .7rem .8rem; margin: .4rem 0 1rem; line-height: 1.45; }
+  .stats .big2 { font-family: Georgia, serif; font-size: 1.9rem; font-weight: 600; line-height: 1.1; }
+  #x-bars { width: 100%; height: auto; display: block; }
+
+  @media (max-width: 820px) {
+    .scrolly { flex-direction: column; }
+    .map-wrap { height: 52vh; flex: none; width: 100%; z-index: 3; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+    .steps { max-width: none; padding: 0 4vw 30vh; }
+    .step { min-height: 60vh; align-items: flex-end; padding-bottom: 6vh; }
+    .legend { max-width: 180px; font-size: .7rem; }
+    .explore-wrap { flex-direction: column; height: auto; }
+    .panel { flex: none; border-right: none; border-bottom: 1px solid var(--rule); }
+    #map2 { flex: none; height: 70vh; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="kicker">GIS final project</div>
+  <h1>When the sewers overflow, which subway stations flood, and who lives around them?</h1>
+  <p class="dek">New York City's sewers are built for a set amount of rain per hour. Heavier downpours send water into
+    streets and down subway stairs. This story maps which station entrances sit inside the city's modeled stormwater
+    flood zones, and asks whether flooding is more common around lower-income neighborhoods.</p>
+  <p class="byline">Chung-Chen (Jeff) · Columbia Climate School</p>
+  <a class="jump" href="#explore">Go to the interactive map ↓</a>
+</header>
+
+<section class="scrolly">
+  <div class="map-wrap"><div id="map"></div><div id="loading">Loading map layer…</div></div>
+  <div class="steps">
+
+    <div class="step" data-step="intro"><div class="card">
+      <h2>The subway network</h2>
+      <p>Each dot is one of the <span class="num" id="n-stations">–</span> subway stations in the MTA's station list.
+        Stations reach the street through <span class="num" id="n-entrances">–</span> stairways, elevators and
+        ramps. Those openings are where stormwater can get in.</p>
+      <p class="note">Click any station for details.</p>
+    </div></div>
+
+    <div class="step" data-step="method"><div class="card">
+      <h2>How a station is counted as flooded</h2>
+      <p>The city's Stormwater Flood Maps show where water is expected to pond on streets during heavy rain. A station
+        counts as exposed if <strong>at least one of its entrances</strong> falls inside an area expected to flood by
+        4 inches or more.</p>
+      <p>We look at four scenarios, from a storm close to what the sewers are designed for, to an extreme storm with
+        2080 sea levels.</p>
+    </div></div>
+
+    <div class="step" data-step="flood_limited_current"><div class="card">
+      <h2>Limited storm, today's sea level</h2>
+      <p class="big"><span id="c-flood_limited_current">–</span> <small>stations exposed</small></p>
+      <p>About 1.77 inches of rain per hour, just above what the sewers are built to carry. Light blue areas flood by
+        4 inches to 1 foot; dark blue areas by more than 1 foot.</p>
+    </div></div>
+
+    <div class="step" data-step="flood_moderate_current"><div class="card">
+      <h2>Moderate storm, today's sea level</h2>
+      <p class="big"><span id="c-flood_moderate_current">–</span> <small>stations exposed</small></p>
+      <p>About 2.13 inches of rain per hour. This is our main scenario: a storm that can already happen today.</p>
+    </div></div>
+
+    <div class="step" data-step="flood_moderate_2050"><div class="card">
+      <h2>Moderate storm, 2050 sea level</h2>
+      <p class="big"><span id="c-flood_moderate_2050">–</span> <small>stations exposed</small></p>
+      <p>The same rainfall, but with the higher sea level expected by the 2050s, which makes it harder for water to
+        drain from low-lying areas near the shore.</p>
+    </div></div>
+
+    <div class="step" data-step="flood_extreme_2080"><div class="card">
+      <h2>Extreme storm, 2080 sea level</h2>
+      <p class="big"><span id="c-flood_extreme_2080">–</span> <small>stations exposed</small></p>
+      <p>About 3.66 inches of rain per hour with 2080 sea levels, the heaviest scenario in the city's flood maps.</p>
+    </div></div>
+
+    <div class="step" data-step="income"><div class="card">
+      <h2>Who lives around these stations?</h2>
+      <p>Each block is a census tract, shaded by median household income (American Community Survey, 2020–2024).
+        Darker red means lower income. Black dots are the stations exposed in the moderate, today's-sea-level scenario.</p>
+      <p>For each station we averaged the income of the tracts within a half-mile walk, weighting each tract by how
+        many of its residents live inside that half-mile circle.</p>
+    </div></div>
+
+    <div class="step" data-step="combined"><div class="card">
+      <h2>Flooding on top of income</h2>
+      <p id="combined-text">–</p>
+      <p class="note">Manhattan's business district pulls in riders who live elsewhere, so we also repeat the comparison
+        without those stations.</p>
+    </div></div>
+
+    <div class="step" data-step="results"><div class="card">
+      <h2>The comparison, scenario by scenario</h2>
+      <p>Nearby median household income for stations that are not exposed (grey) and exposed (dark), in thousands of
+        dollars. Boxes show the middle half of stations.</p>
+      <svg id="boxplot" viewBox="0 0 460 230" role="img" aria-label="Income of exposed and non-exposed stations by scenario"></svg>
+      <table class="res" id="res-table"></table>
+      <p class="note">p-values from a Mann-Whitney U test; values below 0.05 suggest the difference is unlikely to be
+        chance alone.</p>
+    </div></div>
+
+    <div class="step" data-step="zoom"><div class="card">
+      <h2>A closer look: <span id="zoom-name">–</span></h2>
+      <p id="zoom-text">–</p>
+    </div></div>
+
+    <div class="step" data-step="limits"><div class="card">
+      <h2>What this map can and cannot say</h2>
+      <p>People living near a station are not the same as the people who ride it, especially in Manhattan.</p>
+      <p>The flood maps show modeled street ponding, not whether water actually enters a station. Some entrances may have
+        raised steps or flood barriers.</p>
+      <p>Income is averaged over a half-mile circle, which hides differences within it.</p>
+      <p class="note">Flood areas on this page are simplified for fast display. The analysis itself used the full-detail
+        flood maps.</p>
+    </div></div>
+
+  </div>
+</section>
+
+<section id="explore">
+  <div class="explore-head">
+    <h2>Explore it yourself: income and flooding</h2>
+    <p>Pick a storm, how deep the water has to be at an entrance, and a range of nearby income. The map, the numbers
+      and the chart update as you move the controls. Scroll or pinch on the map to zoom; click a station for details.</p>
+  </div>
+  <div class="explore-wrap">
+    <aside class="panel">
+      <div class="ctl">
+        <div class="ctl-title">Storm <span id="x-scen-label"></span></div>
+        <input type="range" class="single" id="x-scen" min="0" max="3" step="1" value="1">
+        <div class="ticks"><span>Limited</span><span>Moderate</span><span>Mod. 2050</span><span>Extreme 2080</span></div>
+      </div>
+      <div class="ctl">
+        <div class="ctl-title">Water depth at an entrance</div>
+        <label><input type="radio" name="x-depth" value="1" checked> 4 inches or more</label>
+        <label><input type="radio" name="x-depth" value="2"> 1 foot or more</label>
+      </div>
+      <div class="ctl">
+        <div class="ctl-title">Nearby median household income <span id="x-inc-label"></span></div>
+        <div class="dual">
+          <div class="track"></div><div class="fill" id="x-inc-fill"></div>
+          <input type="range" id="x-inc-lo" aria-label="Lowest income">
+          <input type="range" id="x-inc-hi" aria-label="Highest income">
+        </div>
+      </div>
+      <div class="ctl">
+        <div class="ctl-title">Layers</div>
+        <label><input type="checkbox" id="x-show-income" checked> Income by census tract</label>
+        <label><input type="checkbox" id="x-show-flood" checked> Flood zones</label>
+        <label><input type="checkbox" id="x-show-names"> Names of flooded stations</label>
+      </div>
+      <div class="stats" id="x-stats">–</div>
+      <div class="ctl-title">Share of stations flooded, by nearby income</div>
+      <svg id="x-bars" viewBox="0 0 290 170" role="img" aria-label="Share of stations flooded by income group"></svg>
+    </aside>
+    <div id="map2"></div>
+  </div>
+</section>
+
+<footer>
+  <h3>Data and methods</h3>
+  <ul>
+    <li>Stations and entrances: MTA Subway Stations and MTA Subway Entrances and Exits, data.ny.gov.</li>
+    <li>Flood extents: NYC Stormwater Flood Maps (limited, moderate, moderate with 2050 sea level, extreme with 2080
+      sea level), NYC Open Data. Flooding categories 1 (4 in to 1 ft) and 2 (1 ft and deeper) are included; future
+      high-tide flooding is not.</li>
+    <li>Income and population: U.S. Census Bureau, American Community Survey 2020–2024 5-year estimates, table B19013
+      and B01003, by census tract.</li>
+    <li>Analysis in Python (GeoPandas). Exposure: entrance points within flood polygons. Income: population-weighted
+      mean of tract median income within 0.5 mile of each station.</li>
+    <li>Basemap: Esri World Light Gray Canvas.</li>
+  </ul>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  const SCENARIOS = [
+    { id: "flood_limited_current",  short: "Limited, today" },
+    { id: "flood_moderate_current", short: "Moderate, today" },
+    { id: "flood_moderate_2050",    short: "Moderate, 2050" },
+    { id: "flood_extreme_2080",     short: "Extreme, 2080" },
+  ];
+  const MAIN = "flood_moderate_current";
+  const BORO = { M: "Manhattan", Bk: "Brooklyn", Q: "Queens", Bx: "The Bronx", SI: "Staten Island" };
+  const FLOOD_COLOR = { 1: "#4292c6", 2: "#08306b" };
+  // OrRd reversed: low income = dark red, high income = pale
+  const RAMP = ["#7f0000", "#b30000", "#d7301f", "#ef6548", "#fc8d59", "#fdbb84", "#fdd49e", "#fee8c8", "#fff7ec"];
+
+  const STEPS = {
+    intro:                  { view: "city", scen: null,  flood: null, income: false },
+    method:                 { view: "city", scen: null,  flood: null, income: false },
+    flood_limited_current:  { view: "city", scen: "flood_limited_current",  flood: "flood_limited_current",  income: false },
+    flood_moderate_current: { view: "city", scen: "flood_moderate_current", flood: "flood_moderate_current", income: false },
+    flood_moderate_2050:    { view: "city", scen: "flood_moderate_2050",    flood: "flood_moderate_2050",    income: false },
+    flood_extreme_2080:     { view: "city", scen: "flood_extreme_2080",     flood: "flood_extreme_2080",     income: false },
+    income:                 { view: "city", scen: MAIN, flood: null, income: true },
+    combined:               { view: "city", scen: MAIN, flood: MAIN, income: true },
+    results:                { view: "city", scen: MAIN, flood: MAIN, income: true },
+    zoom:                   { view: "zoom", scen: MAIN, flood: MAIN, income: true, labels: true },
+    limits:                 { view: "city", scen: null,  flood: null, income: false },
+  };
+
+  const fmtInt = n => n == null || isNaN(n) ? "–" : Math.round(n).toLocaleString("en-US");
+  const fmtUsd = n => n == null || isNaN(n) ? "–" : "$" + Math.round(n / 1000).toLocaleString("en-US") + "k";
+  const fmtP = p => p == null || isNaN(p) ? "–" : (p < 0.001 ? "< 0.001" : p.toFixed(3));
+  const median = a => { const s = a.slice().sort((x, y) => x - y); const n = s.length;
+    return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : NaN; };
+  const quantile = (s, q) => { const pos = (s.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
+    return s[lo] + (s[hi] - s[lo]) * (pos - lo); };
+
+  // ---------- map ----------
+  const map = L.map("map", { zoomControl: true, scrollWheelZoom: false, zoomSnap: 0.25 }).setView([40.70, -73.94], 11);
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 16, attribution: "Basemap © Esri, HERE, Garmin, OpenStreetMap contributors"
+  }).addTo(map);
+  map.createPane("labels");
+  map.getPane("labels").style.zIndex = 450;
+  map.getPane("labels").style.pointerEvents = "none";
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 16, pane: "labels"
+  }).addTo(map);
+  map.createPane("floodPane");  map.getPane("floodPane").style.zIndex = 410;
+  map.createPane("stationPane"); map.getPane("stationPane").style.zIndex = 460;
+  const tractCanvas = L.canvas({ padding: 0.5 });                     // overlayPane, z 400
+  const floodCanvas = L.canvas({ padding: 0.5, pane: "floodPane" });  // above income, below stations
+  const stationSvg = L.svg({ pane: "stationPane" });                   // clickable, lets clicks through elsewhere
+
+  const legend = L.control({ position: "bottomleft" });
+  legend.onAdd = () => { const d = L.DomUtil.create("div", "legend"); d.id = "legend"; return d; };
+  legend.addTo(map);
+
+  let stations = null, tracts = null, results = null, meta = {};
+  let tractLayer = null, stationLayer = null, cityBounds = null, zoomBounds = null, zoomBoro = null;
+  const floodLayers = {};
+  let currentStep = null, currentScen = null, labelLayer = null, lastView = null;
+  let incomeMin = 0, incomeMax = 1;
+
+  function incomeColor(v) {
+    if (v == null || isNaN(v)) return null;
+    const t = Math.max(0, Math.min(1, (v - incomeMin) / (incomeMax - incomeMin)));
+    return RAMP[Math.min(RAMP.length - 1, Math.floor(t * RAMP.length))];
+  }
+
+  function stationStyle(f) {
+    const exposed = currentScen && f.properties[currentScen] === 1;
+    return exposed
+      ? { radius: 5.5, color: "#ffffff", weight: 1.5, fillColor: "#111111", fillOpacity: 1 }
+      : { radius: currentScen ? 2.5 : 3.2, color: "#777777", weight: 0.6, fillColor: "#ffffff",
+          fillOpacity: currentScen ? 0.8 : 1 };
+  }
+
+  function stationPopup(p) {
+    const flooded = SCENARIOS.filter(s => p[s.id] === 1).map(s => s.short + (p[s.id + "_depth"] === 2 ? " (1 ft+)" : ""));
+    return `<strong>${p["Stop Name"]}</strong><br>${BORO[p.Borough] || p.Borough || ""}` +
+      `<br>Nearby median household income: ${fmtUsd(p.buf_income)}` +
+      `<br>Entrance in flood zone: ${flooded.length ? flooded.join(", ") : "none of the four scenarios"}`;
+  }
+
+  const geoCache = {};
+  const getGeo = id => (geoCache[id] = geoCache[id] || fetch(`data/${id}.geojson`).then(r => r.json()));
+
+  async function loadFlood(id) {
+    if (floodLayers[id]) return floodLayers[id];
+    const el = document.getElementById("loading");
+    el.style.display = "block";
+    try {
+      const gj = await getGeo(id);
+      floodLayers[id] = L.geoJSON(gj, {
+        renderer: floodCanvas, interactive: false,
+        style: f => ({ fillColor: FLOOD_COLOR[f.properties.cat], fillOpacity: 0.95,
+                       color: FLOOD_COLOR[f.properties.cat], weight: 0.6, opacity: 0.95 })
+      });
+    } finally { el.style.display = "none"; }
+    return floodLayers[id];
+  }
+
+  function updateLegend(cfg) {
+    const parts = [];
+    if (cfg.income) {
+      parts.push(`<div class="title">Median household income</div>
+        <div class="ramp" style="background:linear-gradient(to right, ${RAMP.join(",")})"></div>
+        <div class="ramp-labels"><span>${fmtUsd(incomeMin)}</span><span>${fmtUsd(incomeMax)}</span></div>`);
+    }
+    if (cfg.flood) {
+      parts.push(`<div class="title" style="margin-top:.4rem">Street flooding</div>
+        <div class="row"><span class="sw" style="background:${FLOOD_COLOR[1]}"></span>4 in to 1 ft</div>
+        <div class="row"><span class="sw" style="background:${FLOOD_COLOR[2]}"></span>1 ft and deeper</div>`);
+    }
+    if (cfg.scen) {
+      parts.push(`<div class="title" style="margin-top:.4rem">Stations</div>
+        <div class="row"><span class="dot" style="background:#111;border:1.5px solid #fff;box-shadow:0 0 0 1px #999"></span>Entrance in flood zone</div>
+        <div class="row"><span class="dot" style="background:#fff;border:1px solid #777"></span>Other stations</div>`);
+    } else {
+      parts.push(`<div class="row"><span class="dot" style="background:#fff;border:1px solid #777"></span>Subway station</div>`);
+    }
+    document.getElementById("legend").innerHTML = parts.join("");
+  }
+
+  function setLabels(on) {
+    if (labelLayer) { map.removeLayer(labelLayer); labelLayer = null; }
+    if (!on || !zoomBoro) return;
+    const seen = new Set();
+    const markers = [];
+    stations.features.forEach(f => {
+      const p = f.properties;
+      if (p.Borough !== zoomBoro || p[MAIN] !== 1 || seen.has(p["Complex ID"])) return;
+      seen.add(p["Complex ID"]);
+      const [lon, lat] = f.geometry.coordinates;
+      markers.push(L.circleMarker([lat, lon], { radius: 0, opacity: 0, interactive: false })
+        .bindTooltip(p["Stop Name"], { permanent: true, direction: "right", offset: [6, 0], className: "station-label" }));
+    });
+    labelLayer = L.layerGroup(markers).addTo(map);
+  }
+
+  async function setStep(name) {
+    if (name === currentStep || !stations) return;
+    currentStep = name;
+    const cfg = STEPS[name];
+    document.querySelectorAll(".step").forEach(s => s.classList.toggle("is-active", s.dataset.step === name));
+
+    currentScen = cfg.scen;
+    stationLayer.setStyle(stationStyle);
+
+    if (cfg.income) { if (!map.hasLayer(tractLayer)) tractLayer.addTo(map); }
+    else if (map.hasLayer(tractLayer)) map.removeLayer(tractLayer);
+
+    Object.entries(floodLayers).forEach(([id, lyr]) => { if (id !== cfg.flood && map.hasLayer(lyr)) map.removeLayer(lyr); });
+    if (cfg.flood) {
+      const lyr = await loadFlood(cfg.flood);
+      if (currentStep === name && !map.hasLayer(lyr)) lyr.addTo(map);
+    }
+
+    setLabels(!!cfg.labels);
+    updateLegend(cfg);
+
+    const view = cfg.view === "zoom" && zoomBounds ? "zoom" : "city";
+    if (view !== lastView) {
+      lastView = view;
+      map.flyToBounds(view === "zoom" ? zoomBounds : cityBounds, { padding: [20, 20], duration: 1.2 });
+    }
+
+    // Preload the next scenario layer
+    const order = Object.keys(STEPS);
+    const next = STEPS[order[order.indexOf(name) + 1]];
+    if (next && next.flood) loadFlood(next.flood);
+  }
+
+  // ---------- results ----------
+  function fillNumbers() {
+    const F = stations.features.map(f => f.properties);
+    document.getElementById("n-stations").textContent = fmtInt(F.length);
+    document.getElementById("n-entrances").textContent = meta.n_entrances ? fmtInt(meta.n_entrances) : "many";
+    SCENARIOS.forEach(s => {
+      document.getElementById("c-" + s.id).textContent = fmtInt(F.filter(p => p[s.id] === 1).length);
+    });
+
+    const ex = F.filter(p => p[MAIN] === 1 && p.buf_income != null).map(p => p.buf_income);
+    const ne = F.filter(p => p[MAIN] !== 1 && p.buf_income != null).map(p => p.buf_income);
+    const mEx = median(ex), mNe = median(ne);
+    const rAll = (results || []).find(r => r.subset === "All" && r.scenario === MAIN);
+    const p = rAll ? rAll.p_value : NaN;
+    const dir = mEx < mNe ? "lower" : "higher";
+    const sig = p < 0.05 ? "a statistically significant difference" : "a difference that is not statistically significant";
+    document.getElementById("combined-text").innerHTML =
+      `In the moderate, today's-sea-level scenario, the typical exposed station is surrounded by a median household
+       income of <span class="num">${fmtUsd(mEx)}</span>, compared with <span class="num">${fmtUsd(mNe)}</span> for
+       other stations: ${dir} for exposed stations, ${sig} (p = ${fmtP(p)}).`;
+
+    // Table
+    const rows = SCENARIOS.map(s => {
+      const a = (results || []).find(r => r.subset === "All" && r.scenario === s.id) || {};
+      const b = (results || []).find(r => r.subset === "Non-CBD" && r.scenario === s.id) || {};
+      return `<tr><td>${s.short}</td><td>${fmtInt(a.n_exposed)}</td><td>${fmtUsd(a.median_exposed)}</td>
+        <td>${fmtUsd(a.median_not)}</td><td>${fmtP(a.p_value)}</td><td>${fmtP(b.p_value)}</td></tr>`;
+    }).join("");
+    document.getElementById("res-table").innerHTML =
+      `<tr><th>Scenario</th><th>Exposed</th><th>Median, exposed</th><th>Median, other</th><th>p (all)</th><th>p (excl. CBD)</th></tr>${rows}`;
+
+    drawBoxplot(F);
+
+    // Zoom: borough with the most exposed stations in the main scenario
+    const counts = {};
+    F.forEach(p => { if (p[MAIN] === 1) counts[p.Borough] = (counts[p.Borough] || 0) + 1; });
+    zoomBoro = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || null;
+    if (zoomBoro) {
+      const pts = stations.features.filter(f => f.properties.Borough === zoomBoro && f.properties[MAIN] === 1)
+        .map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
+      zoomBounds = L.latLngBounds(pts).pad(0.15);
+      const nBoro = F.filter(p => p.Borough === zoomBoro).length;
+      document.getElementById("zoom-name").textContent = BORO[zoomBoro] || zoomBoro;
+      document.getElementById("zoom-text").innerHTML =
+        `${BORO[zoomBoro] || zoomBoro} has the most exposed stations in the moderate, today's-sea-level scenario:
+         <span class="num">${counts[zoomBoro]}</span> of its ${nBoro} stations. Their names are shown on the map.`;
+    }
+  }
+
+  function drawBoxplot(F) {
+    const svg = document.getElementById("boxplot");
+    const W = 460, H = 230, m = { l: 38, r: 8, t: 10, b: 34 };
+    const groups = [];
+    SCENARIOS.forEach(s => {
+      ["not", "ex"].forEach(k => {
+        const v = F.filter(p => p.buf_income != null && (k === "ex" ? p[s.id] === 1 : p[s.id] !== 1))
+          .map(p => p.buf_income / 1000).sort((a, b) => a - b);
+        groups.push({ s, k, v });
+      });
+    });
+    const all = groups.flatMap(g => g.v);
+    if (!all.length) return;
+    const ymax = Math.ceil(quantile(all.slice().sort((a, b) => a - b), 0.98) / 50) * 50;
+    const y = v => m.t + (H - m.t - m.b) * (1 - Math.min(v, ymax) / ymax);
+    const bandW = (W - m.l - m.r) / SCENARIOS.length;
+    let out = "";
+    for (let t = 0; t <= ymax; t += 50) {
+      out += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}" stroke="#eee"/>` +
+             `<text x="${m.l - 5}" y="${y(t) + 3}" font-size="9" text-anchor="end" fill="#777">${t}</text>`;
+    }
+    groups.forEach((g, i) => {
+      if (g.v.length < 2) return;
+      const si = Math.floor(i / 2), off = i % 2;
+      const cx = m.l + bandW * si + bandW * (off ? 0.68 : 0.32), bw = bandW * 0.26;
+      const q1 = quantile(g.v, .25), q2 = quantile(g.v, .5), q3 = quantile(g.v, .75), iqr = q3 - q1;
+      const lo = g.v.find(v => v >= q1 - 1.5 * iqr), hi = [...g.v].reverse().find(v => v <= q3 + 1.5 * iqr);
+      const fill = off ? "#333" : "#cfcfcf", stroke = off ? "#111" : "#888";
+      out += `<line x1="${cx}" x2="${cx}" y1="${y(hi)}" y2="${y(lo)}" stroke="${stroke}"/>` +
+             `<rect x="${cx - bw / 2}" y="${y(q3)}" width="${bw}" height="${Math.max(1, y(q1) - y(q3))}" fill="${fill}" stroke="${stroke}"/>` +
+             `<line x1="${cx - bw / 2}" x2="${cx + bw / 2}" y1="${y(q2)}" y2="${y(q2)}" stroke="${off ? "#fff" : "#333"}" stroke-width="1.5"/>`;
+    });
+    SCENARIOS.forEach((s, si) => {
+      out += `<text x="${m.l + bandW * (si + .5)}" y="${H - 14}" font-size="9.5" text-anchor="middle" fill="#333">${s.short}</text>`;
+    });
+    svg.innerHTML = out;
+  }
+
+
+  // ---------- interactive explorer ----------
+  function initExplorer() {
+    const F = stations.features;
+    const LABEL = ["Limited storm, today's sea level", "Moderate storm, today's sea level",
+                   "Moderate storm, 2050 sea level", "Extreme storm, 2080 sea level"];
+    const map2 = L.map("map2", { scrollWheelZoom: true, zoomSnap: 0.25 });
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 16, attribution: "Basemap © Esri, HERE, Garmin, OpenStreetMap contributors" }).addTo(map2);
+    map2.createPane("labels"); map2.getPane("labels").style.zIndex = 450; map2.getPane("labels").style.pointerEvents = "none";
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 16, pane: "labels" }).addTo(map2);
+    map2.createPane("floodPane");  map2.getPane("floodPane").style.zIndex = 410;
+    map2.createPane("stationPane"); map2.getPane("stationPane").style.zIndex = 460;
+    const tractC = L.canvas({ padding: 0.5 });
+    const floodC = L.canvas({ padding: 0.5, pane: "floodPane" });
+    const stSvg = L.svg({ pane: "stationPane" });
+    map2.fitBounds(cityBounds);
+
+    const el = id => document.getElementById(id);
+    const state = { scen: 1, depth: 1, lo: 0, hi: 0 };
+    const depthOf = p => {
+      const id = SCENARIOS[state.scen].id;
+      const d = p[id + "_depth"];
+      return d != null ? d : (p[id] === 1 ? 1 : 0);  // fall back to the yes/no flag
+    };
+    const exposed = p => depthOf(p) >= state.depth;
+    const inRange = v => v != null && v >= state.lo * 1000 && v <= state.hi * 1000;
+
+    // Income slider bounds in $1,000
+    const incs = F.map(f => f.properties.buf_income).filter(v => v != null).sort((a, b) => a - b);
+    const kMin = Math.floor(incs[0] / 5000) * 5, kMax = Math.ceil(incs[incs.length - 1] / 5000) * 5;
+    ["x-inc-lo", "x-inc-hi"].forEach(id => { el(id).min = kMin; el(id).max = kMax; el(id).step = 5; });
+    el("x-inc-lo").value = kMin; el("x-inc-hi").value = kMax;
+    state.lo = kMin; state.hi = kMax;
+
+    // Income fifths over all stations, fixed
+    const cuts = [0.2, 0.4, 0.6, 0.8].map(q => quantile(incs, q));
+    const fifth = v => v == null ? -1 : cuts.filter(c => v > c).length;
+
+    // Layers
+    const tractL = L.geoJSON(tracts, {
+      renderer: tractC,
+      style: tractStyle,
+      onEachFeature: (f, l) => l.bindTooltip(`Tract median household income: ${fmtUsd(f.properties.med_income)}`, { sticky: true })
+    }).addTo(map2);
+    function tractStyle(f) {
+      const v = f.properties.med_income, c = incomeColor(v);
+      if (!c) return { fillOpacity: 0, color: "#fff", weight: 0.3, opacity: 0.6 };
+      const on = inRange(v);
+      return { fillColor: c, fillOpacity: on ? 0.8 : 0.12, color: "#ffffff", weight: 0.3, opacity: 0.8 };
+    }
+
+    const stL = L.geoJSON(stations, {
+      pointToLayer: (f, ll) => L.circleMarker(ll, { renderer: stSvg }),
+      style: stStyle,
+      onEachFeature: (f, l) => {
+        l.bindPopup(() => stationPopup(f.properties));
+        l.bindTooltip(() => `${f.properties["Stop Name"]} · ${fmtUsd(f.properties.buf_income)}`, { direction: "top", offset: [0, -4] });
+      }
+    }).addTo(map2);
+    function stStyle(f) {
+      const p = f.properties;
+      if (!inRange(p.buf_income)) return { radius: 2, color: "#999", weight: 0.5, fillColor: "#ddd", fillOpacity: 0.5, opacity: 0.5 };
+      return exposed(p)
+        ? { radius: 6, color: "#ffffff", weight: 1.5, fillColor: "#111111", fillOpacity: 1, opacity: 1 }
+        : { radius: 3.5, color: "#666666", weight: 0.8, fillColor: "#ffffff", fillOpacity: 1, opacity: 1 };
+    }
+
+    const floodCache = {};
+    let floodOn = null, nameL = null, floodReq = 0;
+    async function updateFlood() {
+      const want = el("x-show-flood").checked ? `${SCENARIOS[state.scen].id}|${state.depth}` : null;
+      if (floodOn && floodOn !== want) { map2.removeLayer(floodCache[floodOn]); floodOn = null; }
+      if (!want || floodOn === want) return;
+      const req = ++floodReq;
+      el("loading").style.display = "block";
+      try {
+        if (!floodCache[want]) {
+          const gj = await getGeo(SCENARIOS[state.scen].id);
+          floodCache[want] = L.geoJSON(gj, {
+            renderer: floodC, interactive: false,
+            filter: f => f.properties.cat >= state.depth,
+            style: f => ({ fillColor: FLOOD_COLOR[f.properties.cat], fillOpacity: 0.95,
+                           color: FLOOD_COLOR[f.properties.cat], weight: 0.6, opacity: 0.95 })
+          });
+        }
+      } finally { el("loading").style.display = "none"; }
+      if (req !== floodReq) return;  // a newer request superseded this one
+      if (floodOn && map2.hasLayer(floodCache[floodOn])) map2.removeLayer(floodCache[floodOn]);
+      floodCache[want].addTo(map2);
+      floodOn = want;
+    }
+
+    function updateNames() {
+      if (nameL) { map2.removeLayer(nameL); nameL = null; }
+      if (!el("x-show-names").checked) return;
+      const seen = new Set(), ms = [];
+      F.forEach(f => {
+        const p = f.properties;
+        if (!exposed(p) || !inRange(p.buf_income) || seen.has(p["Complex ID"])) return;
+        seen.add(p["Complex ID"]);
+        const [lon, lat] = f.geometry.coordinates;
+        ms.push(L.circleMarker([lat, lon], { radius: 0, opacity: 0, interactive: false })
+          .bindTooltip(p["Stop Name"], { permanent: true, direction: "right", offset: [6, 0], className: "station-label" }));
+      });
+      nameL = L.layerGroup(ms).addTo(map2);
+    }
+
+    function updateStats() {
+      const P = F.map(f => f.properties);
+      const sel = P.filter(p => inRange(p.buf_income));
+      const selEx = sel.filter(exposed).length;
+      const allEx = P.filter(exposed).length;
+      const rest = P.filter(p => p.buf_income != null && !inRange(p.buf_income));
+      const restEx = rest.filter(exposed).length;
+      const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "–";
+      const full = state.lo <= kMin && state.hi >= kMax;
+      el("x-stats").innerHTML =
+        `<div class="big2">${selEx} <small style="font-size:.9rem;font-family:inherit;font-weight:400;color:#5f6368">of ${sel.length} stations</small></div>
+         ${full ? "in the city" : `with nearby income ${fmtUsd(state.lo * 1000)}–${fmtUsd(state.hi * 1000)}`}
+         have an entrance where water reaches ${state.depth === 2 ? "1 foot" : "4 inches"} or more: <strong>${pct(selEx, sel.length)}</strong>.
+         ${full ? "" : `<br>Stations outside this range: ${pct(restEx, rest.length)}. Whole city: ${pct(allEx, P.length)}.`}`;
+
+      // Bars: share flooded in each income fifth
+      const svg = el("x-bars"), W = 290, H = 170, m = { l: 30, r: 6, t: 14, b: 40 };
+      const groups = [0, 1, 2, 3, 4].map(q => {
+        const g = P.filter(p => fifth(p.buf_income) === q);
+        return { q, n: g.length, ex: g.filter(exposed).length };
+      });
+      const rates = groups.map(g => g.n ? g.ex / g.n : 0);
+      const ymax = Math.max(0.1, Math.ceil(Math.max(...rates) * 10) / 10);
+      const bw = (W - m.l - m.r) / 5;
+      const yy = v => m.t + (H - m.t - m.b) * (1 - v / ymax);
+      const bounds = [incs[0], ...cuts, incs[incs.length - 1]];
+      let out = "";
+      for (let t = 0; t <= ymax + 1e-9; t += ymax / 2) {
+        out += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy(t)}" y2="${yy(t)}" stroke="#eee"/>` +
+               `<text x="${m.l - 4}" y="${yy(t) + 3}" font-size="9" text-anchor="end" fill="#777">${Math.round(t * 100)}%</text>`;
+      }
+      groups.forEach((g, i) => {
+        const x = m.l + bw * i + bw * 0.15, w = bw * 0.7, r = rates[i];
+        const mid = (bounds[i] + bounds[i + 1]) / 2;
+        const hit = bounds[i + 1] >= state.lo * 1000 && bounds[i] <= state.hi * 1000;
+        out += `<rect x="${x}" y="${yy(r)}" width="${w}" height="${Math.max(0, yy(0) - yy(r))}" fill="${incomeColor(mid)}"
+                  stroke="#555" stroke-width="0.5" opacity="${hit ? 1 : 0.3}"/>` +
+               `<text x="${x + w / 2}" y="${yy(r) - 3}" font-size="9" text-anchor="middle" fill="#333">${g.n ? Math.round(r * 100) + "%" : ""}</text>` +
+               `<text x="${x + w / 2}" y="${H - m.b + 12}" font-size="8.5" text-anchor="middle" fill="#333">${fmtUsd(bounds[i])}–</text>` +
+               `<text x="${x + w / 2}" y="${H - m.b + 22}" font-size="8.5" text-anchor="middle" fill="#333">${fmtUsd(bounds[i + 1])}</text>`;
+      });
+      out += `<text x="${m.l}" y="${H - 4}" font-size="8.5" fill="#777">Each bar is one fifth of stations, lowest to highest nearby income.</text>`;
+      svg.innerHTML = out;
+    }
+
+    function refresh(what) {
+      el("x-scen-label").textContent = "· " + LABEL[state.scen];
+      el("x-inc-label").textContent = `· ${fmtUsd(state.lo * 1000)} to ${fmtUsd(state.hi * 1000)}`;
+      const span = kMax - kMin || 1;
+      el("x-inc-fill").style.left = (100 * (state.lo - kMin) / span) + "%";
+      el("x-inc-fill").style.right = (100 * (kMax - state.hi) / span) + "%";
+      if (what !== "flood") { tractL.setStyle(tractStyle); stL.setStyle(stStyle); }
+      if (el("x-show-income").checked) { if (!map2.hasLayer(tractL)) tractL.addTo(map2); }
+      else if (map2.hasLayer(tractL)) map2.removeLayer(tractL);
+      updateFlood();
+      updateNames();
+      updateStats();
+    }
+
+    el("x-scen").addEventListener("input", e => { state.scen = +e.target.value; refresh(); });
+    document.querySelectorAll('input[name="x-depth"]').forEach(r =>
+      r.addEventListener("change", e => { state.depth = +e.target.value; refresh(); }));
+    el("x-inc-lo").addEventListener("input", e => {
+      state.lo = Math.min(+e.target.value, state.hi); e.target.value = state.lo; refresh(); });
+    el("x-inc-hi").addEventListener("input", e => {
+      state.hi = Math.max(+e.target.value, state.lo); e.target.value = state.hi; refresh(); });
+    ["x-show-income", "x-show-flood", "x-show-names"].forEach(id => el(id).addEventListener("change", () => refresh()));
+    // Keep the map sized correctly when the section first scrolls into view
+    let fitted = false;
+    new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return;
+      map2.invalidateSize();
+      if (!fitted) { map2.fitBounds(cityBounds); fitted = true; }
+    })).observe(el("map2"));
+    refresh();
+  }
+
+  // ---------- load data ----------
+  Promise.all([
+    fetch("data/stations.geojson").then(r => r.json()),
+    fetch("data/tracts.geojson").then(r => r.json()),
+    fetch("data/results.json").then(r => r.json()).catch(() => []),
+    fetch("data/meta.json").then(r => r.json()).catch(() => ({})),
+  ]).then(([st, tr, res, mt]) => {
+    stations = st; tracts = tr; results = res; meta = mt;
+
+    const inc = tr.features.map(f => f.properties.med_income).filter(v => v != null).sort((a, b) => a - b);
+    incomeMin = quantile(inc, 0.02); incomeMax = quantile(inc, 0.98);
+    tractLayer = L.geoJSON(tr, {
+      renderer: tractCanvas,
+      style: f => { const c = incomeColor(f.properties.med_income);
+        return { fillColor: c || "#000", fillOpacity: c ? 0.8 : 0, color: "#ffffff", weight: 0.3, opacity: 0.8 }; },
+      onEachFeature: (f, l) => l.bindPopup(`Census tract ${f.properties.GEOID}<br>Median household income: ${fmtUsd(f.properties.med_income)}`)
+    });
+
+    stationLayer = L.geoJSON(st, {
+      pointToLayer: (f, ll) => L.circleMarker(ll, { renderer: stationSvg }),
+      style: stationStyle,
+      onEachFeature: (f, l) => l.bindPopup(stationPopup(f.properties))
+    }).addTo(map);
+    cityBounds = stationLayer.getBounds().pad(0.03);
+
+    fillNumbers();
+
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(e => { if (e.isIntersecting) setStep(e.target.dataset.step); });
+    }, { rootMargin: window.matchMedia("(max-width: 820px)").matches ? "-62% 0px -18% 0px" : "-45% 0px -45% 0px" });
+    document.querySelectorAll(".step").forEach(s => observer.observe(s));
+    setStep("intro");
+    initExplorer();
+  }).catch(err => {
+    document.getElementById("loading").style.display = "block";
+    document.getElementById("loading").textContent = "Could not load data/ files: " + err;
+  });
+})();
+</script>
+</body>
+</html>
